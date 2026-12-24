@@ -222,7 +222,7 @@ final class MetalBackedView: UIView {
     /// The presented drawable's size, or `.zero` until this session has
     /// presented into it (before that it is the 800x600 seed or the last
     /// session's size, and Aspect would letterbox against the wrong shape).
-    private func drawableAspect() -> CGSize {
+    func drawableAspect() -> CGSize {   // also ExternalDisplay.layoutTV (MadeiraApp.swift)
         if ObeliskLinuxSession.shared.isGameSession { return ObeliskLinuxSession.shared.desktopSize }
         guard madeira_frame_count() != Self.presentCountAtLaunch else { return .zero }
         let d = MetalHostView.shared.metalLayer.drawableSize
@@ -253,8 +253,9 @@ final class MetalBackedView: UIView {
         guard let w = window else { return }
         let r = gameRect()
         let host = MetalHostView.shared
-        if !ExternalDisplay.active { host.frame = convert(r, to: w) }
-        if ObeliskLinuxSession.shared.isGameSession, let desktop = ObeliskLinuxSession.shared.desktopLayer() {
+        // (tv-full-screen) On the TV the same triggers re-lay the game out there instead.
+        if !ExternalDisplay.active { host.frame = convert(r, to: w) } else { ExternalDisplay.layoutTV() }
+        if !ExternalDisplay.active, ObeliskLinuxSession.shared.isGameSession, let desktop = ObeliskLinuxSession.shared.desktopLayer() {
             // The process-lifetime raw window host owns the presenting WSD layer.
             // SwiftUI placeholders may disappear without detaching a new owner's layer.
             if desktop.superlayer !== host.layer { host.layer.addSublayer(desktop) }
@@ -322,6 +323,7 @@ final class MetalBackedView: UIView {
             host.removeFromSuperview()
             w.addSubview(host)
         }
+        ExternalDisplay.placeBackdrop()   // (tv-full-screen) the "Playing on the TV" screen follows the live view
         applyDisplayMode(reason: "attach")
         // S2 desktop mode: the winios compositor renders the wine virtual
         // desktop aspect-fit inside THIS placeholder's area, exactly like
@@ -4738,6 +4740,10 @@ struct ContentView: View {
             if let txt = MadeiraConfig.get("desktop-size") {
                 let p = txt.lowercased().split(separator: "x").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
                 if p.count == 2, p[0] >= 640, p[1] >= 360, p[0] <= 3840, p[1] <= 2160 { width = p[0]; height = p[1] }
+            }
+            // (tv-full-screen) A TV that will show the game: the Dock desktop takes its shape.
+            if let tv = ResolutionChoices.tvValue()?.split(separator: "x").compactMap({ Int($0) }), tv.count == 2 {
+                width = tv[0]; height = tv[1]
             }
             // A Steam game's own Resolution (validated above) sizes its Dock desktop.
             if let size = profile.map({ ResolutionChoices.effective($0.resolution) })?.split(separator: "x").compactMap({ Int($0) }), size.count == 2 {

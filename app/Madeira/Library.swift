@@ -6047,6 +6047,8 @@ struct LibraryHUD: View {
     @AppStorage(TouchControlStyle.key) private var controlStyle = "glass"
     /// A Madeira Dock start: its status, failure and Show desktop (DockStartScreen).
     @ObservedObject private var dockStart = DockStartScreen.shared
+    /// (tv-full-screen) A connected TV: the Session menu can send this game to the phone and back.
+    @ObservedObject private var tv = ExternalDisplayState.shared
     private let sessionTools = MadeiraConfig.flag("MADEIRA_SESSION_TOOLS")
     /// The in-game menu's Diagnostics (frame capture, GPU sync), for testing: off
     /// unless madeira.cfg sets env.MADEIRA_SESSION_DIAGNOSTICS = 1. A capture
@@ -6481,6 +6483,12 @@ struct LibraryHUD: View {
                     Button { model.performance.toggle() } label: {
                         SessionTileLabel(title: "Performance overlay", symbol: "speedometer", on: model.performance)
                     }.buttonStyle(.plain)
+                    // (tv-full-screen) This game on the TV (full screen) or on the phone (the TV mirrors it).
+                    if tv.connected && tv.fullScreen {
+                        Button { tv.sessionOnPhone.toggle() } label: {
+                            SessionTileLabel(title: "Game on TV", symbol: "tv", on: !tv.sessionOnPhone)
+                        }.buttonStyle(.plain)
+                    }
                 }
                 // The named layouts (Xbox controller, custom ones) live here in a session: this
                 // menu replaces the overlay's top bar, where the same menu sits outside the library.
@@ -6738,6 +6746,15 @@ struct LibraryHUD: View {
     }
 
     @ViewBuilder private var tabDisplayRows: some View {
+        // (tv-full-screen) A connected TV: this game there or on the phone, and how the TV scales it.
+        if tv.connected && tv.fullScreen {
+            Section("TV") {
+                Toggle("Game on the TV", isOn: Binding(get: { !tv.sessionOnPhone }, set: { tv.sessionOnPhone = !$0 }))
+                Picker("TV picture", selection: $tv.scaling) {
+                    ForEach(ExternalDisplay.Prefs.scalings, id: \.value) { Text(LocalizedStringKey($0.label)).tag($0.value) }
+                }.pickerStyle(.menu)
+            }
+        }
         Section {
             FPSChoice(mode: Binding(get: { model.fpsMode }, set: { model.setFPS($0) }))
             HeatHoldRow()   // (heat-hold) shown only while a hold is on

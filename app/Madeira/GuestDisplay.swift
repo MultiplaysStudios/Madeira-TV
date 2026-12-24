@@ -233,8 +233,28 @@ enum ResolutionChoices {
 
     /// A game's Resolution as launched: an entry still on the plain default value ("use
     /// Settings") follows the global one; any other stored value is the game's own and stays.
+    /// (tv-full-screen) While a TV holds the game, the default value follows the TV instead
+    /// (tvValue), so the picture fills the TV; a game's own Resolution still wins.
     static func effective(_ own: String) -> String {
-        own == defaultValue ? (globalValue ?? own) : own
+        if own == defaultValue, let tv = tvValue() { return tv }
+        return own == defaultValue ? (globalValue ?? own) : own
+    }
+
+    /// (tv-full-screen) The connected TV a game started now plays on, and the pixel count of
+    /// the chosen TV resolution; nil without one. ExternalDisplay.watch (MadeiraApp.swift)
+    /// sets it once at app start; the launch worker calls it, so it must be thread-safe.
+    nonisolated(unsafe) static var tvTarget: () -> (screen: Screen, pixels: Int)? = { nil }
+
+    /// (tv-full-screen) The TV's shape at the chosen TV resolution's pixel count (both sides
+    /// multiples of 8), never more pixels than the TV shows; nil when no TV holds the game
+    /// or the size falls outside win32u's range.
+    static func tvValue() -> String? {
+        guard let target = tvTarget() else { return nil }
+        var (w, h) = shape(target.screen, pixels: target.pixels)
+        let tvW = Int(target.screen.pixels.width), tvH = Int(target.screen.pixels.height)
+        if tvW > 0, tvH > 0, w * h > tvW * tvH { (w, h) = (tvW / 8 * 8, tvH / 8 * 8) }
+        guard w >= 640, h >= 360, w <= 3840, h <= 2160 else { return nil }
+        return "\(w)x\(h)"
     }
 
     /// default-resolution-label: a game's Resolution picker names the plain default choice after

@@ -44,6 +44,10 @@ Wine's server runs as a thread instead of a separate program.
   on-screen touch controls.
 - **Keyboard, mouse and trackpad** passed through to games as real input.
 - **Video and audio** for cutscenes and music, through FFmpeg, VideoToolbox and AudioToolbox.
+- **TV and AirPlay full screen**: with a TV connected by AirPlay or cable, a
+  game plays alone on the TV, filling it, while the phone keeps the touch
+  controls and the game menu; outside games the TV mirrors the phone
+  ([details](docs/EXTERNAL_DISPLAY.md)).
 - **Japanese locale** per game, for Japanese games and visual novels whose text
   shows as squares or gibberish or that do not start: Shift-JIS (code page 932)
   and a bundled Japanese font ([details](docs/JAPANESE.md)).
@@ -130,6 +134,7 @@ containing the iOS work; upstream clones will not build here.
 | Controllers and touch controls | [`docs/CONTROLLERS.md`](docs/CONTROLLERS.md) |
 | Keyboard, mouse and trackpad | [`docs/KEYBOARD_MOUSE.md`](docs/KEYBOARD_MOUSE.md) |
 | Audio and video | [`docs/MEDIA.md`](docs/MEDIA.md) |
+| TV and AirPlay full screen | [`docs/EXTERNAL_DISPLAY.md`](docs/EXTERNAL_DISPLAY.md) |
 | Licensing in detail | [`docs/LICENSING.md`](docs/LICENSING.md) |
 
 ## Licensing

@@ -238,6 +238,7 @@ struct SettingsPageView: View {
         } header: { Text("In games") } footer: {
             Text("Glass is the system's Liquid Glass. Solid draws each button as a plain opaque disc; a game's Opacity slider still fades them. Landscape turns the phone sideways when a game starts, even with the rotation lock on, and back to free rotation when it ends; a game's Display settings can override it.")
         }
+            if ExternalDisplay.enabled { TVDisplaySection() }   // (tv-full-screen) MadeiraApp.swift ExternalDisplay
         case .memory: RuntimeMemorySyncSettings(open: { sheet = $0 }, refresh: refresh)
         case .pointer: Section("Pointer") { LibraryPointerSettings() }
         case .controllers: ControllersSettingsPage()
@@ -367,6 +368,37 @@ struct DefaultResolutionSection: View {
             }
         } footer: {
             Text("Used by every game that has not been given its own Resolution in its Display settings, including games added later. Applies at the next launch.")
+        }
+    }
+}
+
+/// (tv-full-screen) Settings › Display and Graphics › TV and AirPlay: games full screen on a
+/// TV or AirPlay screen (ExternalDisplay, MadeiraApp.swift), the TV-shaped resolution a game
+/// started there gets, how the picture is scaled, and iOS's overscan border.
+struct TVDisplaySection: View {
+    @ObservedObject private var tv = ExternalDisplayState.shared
+
+    var body: some View {
+        let resolutions = ExternalDisplay.Prefs.resolutions
+        let scalings = ExternalDisplay.Prefs.scalings
+        Section {
+            Toggle("Games full screen on the TV", isOn: $tv.fullScreen).padToggle("dg-tv-full", $tv.fullScreen)
+            if tv.fullScreen {
+                Picker("TV resolution", selection: $tv.resolution) {
+                    ForEach(resolutions, id: \.value) { Text(LocalizedStringKey($0.label)).tag($0.value) }
+                }
+                .padPicker("dg-tv-resolution", $tv.resolution, resolutions.map(\.value))
+                Picker("TV picture", selection: $tv.scaling) {
+                    ForEach(scalings, id: \.value) { Text(LocalizedStringKey($0.label)).tag($0.value) }
+                }
+                .padPicker("dg-tv-picture", $tv.scaling, scalings.map(\.value))
+                Toggle("Edge to edge", isOn: $tv.edgeToEdge).padToggle("dg-tv-edge", $tv.edgeToEdge)
+            }
+            if tv.connected {
+                LabeledContent("Connected screen", value: "\(Int(tv.tvSize.width))×\(Int(tv.tvSize.height))\(tv.gameOnTV ? " · " + L("game on the TV") : "")")
+            }
+        } header: { Text("TV and AirPlay") } footer: {
+            Text("With a TV connected by AirPlay or a cable, a game plays alone on the TV, full screen, while the phone keeps the touch controls and the game menu, and touches on it move the game's pointer. Outside games the TV shows the phone. A game started with the TV connected gets a resolution of the TV's shape unless it has its own Resolution; it applies at the next launch. Edge to edge removes the border iOS keeps for TVs that crop the picture.")
         }
     }
 }
