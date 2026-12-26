@@ -1,0 +1,133 @@
+name: Publish release
+
+# Publishes the IPA of a successful "Build IPA" run on main as a GitHub
+# Release, so it can be downloaded without a GitHub sign-in and does not
+# expire with the run's artifacts. It reuses that run's Madeira-ipa
+# artifact on a Linux runner; nothing is rebuilt.
+#
+# By hand: Actions > Publish release > Run workflow. Leave the run id blank
+# for the latest successful build on main, or give a Build IPA run's id
+# (the number after /actions/runs/ in its URL). A build that already has a
+# release is skipped.
+
+on:
+  workflow_run:
+    workflows: [Build IPA]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Build IPA run id (blank for the latest successful build on main)
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: publish-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # Only this repository's own pushes to main, never pull request builds.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Find the build
+        id: build
+        env:
+          EVENT_RUN: ${{ github.event.workflow_run.id }}
+          INPUT_RUN: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          run="${EVENT_RUN:-$INPUT_RUN}"
+          if [ -z "$run" ]; then
+            run=$(gh api "repos/$GH_REPO/actions/workflows/build.yml/runs?branch=main&status=success&per_page=1" \
+              --jq '.workflow_runs[0].id // empty')
+          fi
+          case "$run" in ''|*[!0-9]*) echo "::error::No usable Build IPA run id: '$run'"; exit 1;; esac
+          info=$(gh api "repos/$GH_REPO/actions/runs/$run" \
+            --jq '[.path, .conclusion, .head_sha, (.run_number | tostring)] | join(" ")')
+          read -r path conclusion sha number <<< "$info"
+          if [ "$path" != ".github/workflows/build.yml" ] || [ "$conclusion" != "success" ]; then
+            echo "::error::Run $run is not a successful Build IPA run ($path, $conclusion)"; exit 1
+          fi
+          { echo "run=$run"; echo "sha=$sha"; echo "number=$number"; } >> "$GITHUB_OUTPUT"
+
+      - name: Download the IPA
+        env:
+          RUN: ${{ steps.build.outputs.run }}
+        run: |
+          set -euo pipefail
+          gh run download "$RUN" -n Madeira-ipa -D dist
+          test -s dist/Madeira.ipa
+          ls -l dist
+
+      - name: Read the app version
+        id: version
+        run: |
+          set -euo pipefail
+          python3 - >> "$GITHUB_OUTPUT" <<'PY'
+          import plistlib, re, zipfile
+          with zipfile.ZipFile("dist/Madeira.ipa") as z:
+              name = next(n for n in z.namelist()
+                          if re.fullmatch(r"Payload/[^/]+\.app/Info\.plist", n))
+              info = plistlib.loads(z.read(name))
+          clean = lambda v: re.sub(r"[^0-9A-Za-z.]", "", str(v)) or "0"
+          print("short=" + clean(info.get("CFBundleShortVersionString", "0")))
+          print("build=" + clean(info.get("CFBundleVersion", "0")))
+          PY
+
+      - name: Publish the release
+        env:
+          RUN: ${{ steps.build.outputs.run }}
+          SHA: ${{ steps.build.outputs.sha }}
+          NUMBER: ${{ steps.build.outputs.number }}
+          SHORT: ${{ steps.version.outputs.short }}
+          BUILD: ${{ steps.version.outputs.build }}
+        run: |
+          set -euo pipefail
+          tag="v$SHORT-$BUILD-tv$NUMBER"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "Release $tag already exists; nothing to publish."
+            exit 0
+          fi
+          repo="$GITHUB_SERVER_URL/$GH_REPO"
+          sum=$(sha256sum dist/Madeira.ipa | cut -d' ' -f1)
+          cat > notes.md <<EOF
+          Madeira with full-screen TV and AirPlay support. During a game, the picture fills the TV or AirPlay screen and the phone keeps the touch controls and the menu button. Outside a game, the TV mirrors the phone. [How it works]($repo/blob/$SHA/docs/EXTERNAL_DISPLAY.md)
+
+          ### Install
+
+          1. Download **Madeira.ipa** below.
+          2. Sideload it with your own Apple ID using SideStore, AltStore, Sideloadly, Plume or a similar tool. Madeira needs iOS 26 or later.
+          3. Open Madeira and enable JIT with StikDebug or the built-in helper ([JIT setup]($repo/blob/$SHA/docs/JIT.md)). In **Settings**, **JIT** and **Memory+** should both show a green check.
+
+          ### TV and AirPlay
+
+          - Connect a TV by AirPlay or a USB-C to HDMI adapter, then start a game.
+          - **Settings > Display and Graphics > TV and AirPlay** sets the TV resolution, the picture scaling and edge to edge.
+          - In a game, the menu's **Game on TV** tile moves the game between the TV and the phone.
+
+          ### Build
+
+          Built by [Build IPA run $NUMBER]($repo/actions/runs/$RUN) from commit [$SHA]($repo/commit/$SHA); the source is this repository at tag $tag. Based on [Madeira](https://github.com/willfaust/Madeira), licensed under GPL-3.0-or-later with the Madeira Converter Exception ([LICENSE]($repo/blob/$SHA/LICENSE), [LICENSE-EXCEPTION.md]($repo/blob/$SHA/LICENSE-EXCEPTION.md)).
+
+          SHA-256 of Madeira.ipa: $sum
+          EOF
+          gh release create "$tag" dist/Madeira.ipa \
+            --target "$SHA" \
+            --title "Madeira-TV $SHORT ($BUILD), build $NUMBER" \
+            --notes-file notes.md \
+            --latest
+          echo "Published $repo/releases/tag/$tag"
